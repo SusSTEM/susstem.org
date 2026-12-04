@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, ImagePlus, Images, Layers3, LayoutTemplate, LogOut, Save, Trash2, UploadCloud, Video, ArrowUp, ArrowDown, Eye, EyeOff } from "lucide-react";
 import { AdminFramingControls } from "../components/media/AdminFramingControls";
 import { UnifiedUploadDropzone } from "../components/media/UnifiedUploadDropzone";
 import { type MediaAsset, type MediaPlacement } from "../media/mediaTypes";
-import { deleteMediaAsset, fetchAllMedia, saveMediaAsset, uploadMediaFile } from "../media/mediaRepository";
+import { checkIsAdmin, deleteMediaAsset, fetchAllMedia, saveMediaAsset, uploadMediaFile } from "../media/mediaRepository";
 import { isSupabaseConfigured, supabase } from "../../lib/supabase";
 
 interface MediaAdminPageProps { onNavigate?: (page: string) => void; }
@@ -27,10 +27,21 @@ function getMediaErrorMessage(error: unknown, action: "upload" | "save" | "remov
   const fullMessage = `${message}${extra ? ` ${extra}` : ""}`;
   const normalized = fullMessage.toLowerCase();
   if (normalized.includes("row-level security") || normalized.includes("not authorized") || normalized.includes("forbidden") || normalized.includes("unauthorized")) {
-    return "Permission Denied: Ensure your email is listed in 'admin_users' and policies are applied.";
+    return "Permission denied. Your account needs to be in admin_users to change media.";
+  }
+  if (normalized.includes("payload too large") || normalized.includes("exceeded the maximum allowed size")) {
+    return `${action[0].toUpperCase()}${action.slice(1)} failed: the file is larger than the storage limit.`;
+  }
+  if (normalized.includes("mime type") && normalized.includes("not supported")) {
+    return `${action[0].toUpperCase()}${action.slice(1)} failed: this file type isn't allowed.`;
+  }
+  if (normalized.includes("failed to fetch") || normalized.includes("network")) {
+    return `${action[0].toUpperCase()}${action.slice(1)} failed: connection problem. Check your signal and retry.`;
   }
   return `${action[0].toUpperCase()}${action.slice(1)} failed: ${fullMessage}`;
 }
+
+const describeUploadError = (error: unknown) => getMediaErrorMessage(error, "upload");
 
 export function MediaAdminPage({ onNavigate }: MediaAdminPageProps) {
   const [assets, setAssets] = useState<MediaAsset[]>([]);
@@ -44,6 +55,12 @@ export function MediaAdminPage({ onNavigate }: MediaAdminPageProps) {
   const [adminPassword, setAdminPassword] = useState("");
   const [authError, setAuthError] = useState("");
   const [savingLoader, setSavingLoader] = useState(false);
+  const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
+  const [loadError, setLoadError] = useState("");
+  // Items edited since the last save, so Save only writes what changed.
+  const [dirtyIds, setDirtyIds] = useState<Set<string>>(new Set());
+  const nextSortOrder = useRef(0);
+  const markDirty = (...ids: string[]) => setDirtyIds((current) => new Set([...current, ...ids]));
 
   const placementAssets = useMemo(
     () => assets
@@ -62,14 +79,36 @@ export function MediaAdminPage({ onNavigate }: MediaAdminPageProps) {
   }, [selected, selectedId]);
 
   const loadMedia = () => {
+    setLoadError("");
     fetchAllMedia().then((remoteAssets) => {
       setAssets(remoteAssets);
-    }).catch((error) => console.error("Unable to load media from Supabase:", error));
+      setDirtyIds(new Set());
+    }).catch((error) => {
+      console.error("Unable to load media from Supabase:", error);
+      setLoadError("Couldn't load the media library. Check your connection and reload.");
+    });
   };
 
   useEffect(() => {
-    loadMedia();
-  }, []);
+    if (signedInEmail) loadMedia();
+  }, [signedInEmail]);
+
+  // Only admins can change media (enforced by Supabase policies); check up front so others get a clear message.
+  useEffect(() => {
+    if (!signedInEmail) { setIsAdmin(null); return; }
+    checkIsAdmin().then(setIsAdmin).catch((error) => {
+      console.error("Unable to check admin status:", error);
+      setIsAdmin(false);
+    });
+  }, [signedInEmail]);
+
+  // Warn before leaving with unsaved edits.
+  useEffect(() => {
+    if (!dirtyIds.size) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirtyIds]);
 
   useEffect(() => {
     if (!supabase) return;
@@ -97,71 +136,50 @@ export function MediaAdminPage({ onNavigate }: MediaAdminPageProps) {
   const updateSelected = (patch: Partial<MediaAsset>) => {
     if (!selected) return;
     setAssets((current) => current.map((asset) => asset.id === selected.id ? { ...asset, ...patch } : asset));
+    markDirty(selected.id);
     setSaved(false);
   };
 
-  const dataUrlToFile = async (asset: MediaAsset) => {
-    const response = await fetch(asset.url);
-    const blob = await response.blob();
-    return new File([blob], asset.sourceName || `${asset.title || "media"}.${asset.mediaType === "video" ? "mp4" : "jpg"}`, { type: blob.type });
-  };
-
-  const addAssets = async (incoming: MediaAsset[]) => {
-    setUploadError("");
-    const maxSortOrder = assets.reduce((max, asset) => Math.max(max, asset.sortOrder ?? 0), 0);
-    const drafts = incoming.map((asset, index) => ({
-      ...asset,
-      placement: activePlacement,
-      sortOrder: maxSortOrder + (index + 1) * 10,
-    }));
-    try {
-      if (isSupabaseConfigured) {
-        setSavingLoader(true);
-        const uploaded = await Promise.all(drafts.map(async (asset) => uploadMediaFile(await dataUrlToFile(asset), asset)));
-        setAssets((current) => [...uploaded, ...current]);
-        if (uploaded[0]) setSelectedId(uploaded[0].id);
-        window.dispatchEvent(new CustomEvent("susstem-media-updated"));
-      }
-      setSaved(false);
-    } catch (error) {
-      console.error("Unable to upload media:", error);
-      setUploadError(getMediaErrorMessage(error, "upload"));
-    } finally {
-      setSavingLoader(false);
+  // Uploads one file into the active location. Errors are thrown so the uploader can show them per file.
+  const uploadOne = async (file: File, draft: MediaAsset) => {
+    if (!isSupabaseConfigured) throw new Error("Supabase is not configured for this deployment.");
+    if (!nextSortOrder.current) {
+      nextSortOrder.current = assets.reduce((max, asset) => Math.max(max, asset.sortOrder ?? 0), 0);
     }
+    nextSortOrder.current += 10;
+    const uploaded = await uploadMediaFile(file, { ...draft, placement: activePlacement, sortOrder: nextSortOrder.current });
+    setAssets((current) => [...current, uploaded]);
+    setSelectedId((current) => current ?? uploaded.id);
+    window.dispatchEvent(new CustomEvent("susstem-media-updated"));
   };
 
+  // Swaps the file of the selected item, keeping its unsaved edits. Throws so the uploader can show the error.
   const replaceSelected = async (file: File, draft: MediaAsset) => {
     if (!selected) return;
-    setUploadError("");
+    if (!isSupabaseConfigured) throw new Error("Supabase is not configured for this deployment.");
+    setSavingLoader(true);
     try {
-      if (isSupabaseConfigured) {
-        setSavingLoader(true);
-        const uploaded = await uploadMediaFile(file, {
-          ...draft,
-          id: selected.id,
-          title: selected.title,
-          altText: selected.altText,
-          placement: selected.placement,
-          zoom: selected.zoom,
-          focalPointX: selected.focalPointX,
-          focalPointY: selected.focalPointY,
-          objectFit: selected.objectFit,
-          brightness: selected.brightness,
-          contrast: selected.contrast,
-          saturation: selected.saturation,
-          sortOrder: selected.sortOrder,
-          storageBucket: selected.storageBucket,
-          storagePath: selected.storagePath,
-          isPublished: selected.isPublished,
-        }, selected.id);
-        setAssets((current) => current.map((asset) => asset.id === selected.id ? uploaded : asset));
-        window.dispatchEvent(new CustomEvent("susstem-media-updated"));
-      }
-      setSaved(false);
-    } catch (error) {
-      console.error("Unable to replace media:", error);
-      setUploadError(getMediaErrorMessage(error, "upload"));
+      const uploaded = await uploadMediaFile(file, {
+        ...draft,
+        id: selected.id,
+        title: selected.title,
+        altText: selected.altText,
+        placement: selected.placement,
+        zoom: selected.zoom,
+        focalPointX: selected.focalPointX,
+        focalPointY: selected.focalPointY,
+        objectFit: selected.objectFit,
+        brightness: selected.brightness,
+        contrast: selected.contrast,
+        saturation: selected.saturation,
+        sortOrder: selected.sortOrder,
+        storageBucket: selected.storageBucket,
+        storagePath: selected.storagePath,
+        isPublished: selected.isPublished,
+      }, selected.id);
+      setAssets((current) => current.map((asset) => asset.id === selected.id ? uploaded : asset));
+      setDirtyIds((current) => { const next = new Set(current); next.delete(selected.id); return next; });
+      window.dispatchEvent(new CustomEvent("susstem-media-updated"));
     } finally {
       setSavingLoader(false);
     }
@@ -210,20 +228,29 @@ export function MediaAdminPage({ onNavigate }: MediaAdminPageProps) {
       });
     }
     setAssets(updatedAssets);
+    markDirty(...updatedAssets.filter((asset, index) => asset.sortOrder !== assets[index].sortOrder).map((asset) => asset.id));
     setSaved(false);
   };
 
   const save = async () => {
+    setUploadError("");
     try {
       setSavingLoader(true);
-      if (isSupabaseConfigured) await Promise.all(assets.map((asset) => saveMediaAsset(asset)));
       if (!isSupabaseConfigured) throw new Error("Supabase is not configured");
+      const toSave = assets.filter((asset) => dirtyIds.has(asset.id));
+      const results = await Promise.allSettled(toSave.map((asset) => saveMediaAsset(asset)));
+      const failed = toSave.filter((_, index) => results[index].status === "rejected");
+      setDirtyIds(new Set(failed.map((asset) => asset.id)));
+      if (failed.length) {
+        const firstError = results.find((result) => result.status === "rejected") as PromiseRejectedResult;
+        throw Object.assign(new Error(`${failed.length} of ${toSave.length} items didn't save. ${getMediaErrorMessage(firstError.reason, "save")}`), { alreadyFormatted: true });
+      }
       setSaved(true);
       window.dispatchEvent(new CustomEvent("susstem-media-updated"));
       window.setTimeout(() => setSaved(false), 3000);
     } catch (error) {
       console.error("Unable to save media:", error);
-      setUploadError(getMediaErrorMessage(error, "save"));
+      setUploadError((error as { alreadyFormatted?: boolean }).alreadyFormatted ? (error as Error).message : getMediaErrorMessage(error, "save"));
     } finally {
       setSavingLoader(false);
     }
@@ -248,6 +275,7 @@ export function MediaAdminPage({ onNavigate }: MediaAdminPageProps) {
       }
       const next = assets.filter((asset) => asset.id !== focusId);
       setAssets(next);
+      setDirtyIds((current) => { const updated = new Set(current); updated.delete(focusId); return updated; });
       if (selectedId === focusId) {
         setSelectedId(next.find((asset) => asset.placement === activePlacement)?.id ?? null);
       }
@@ -269,11 +297,13 @@ export function MediaAdminPage({ onNavigate }: MediaAdminPageProps) {
       }
       return asset;
     }));
+    markDirty(assetId);
     setSaved(false);
   };
 
   if (authLoading) return <div className="flex min-h-screen items-center justify-center bg-[#f4f8f7] text-lg text-[#072d2d] font-semibold">Checking admin credentials...</div>;
   if (!signedInEmail) return <main className="flex min-h-screen items-center justify-center bg-[#f4f8f7] px-5 text-[#072d2d]"><form onSubmit={(event) => { event.preventDefault(); void signIn(); }} className="w-full max-w-md space-y-5 rounded-3xl border border-[#dce8e5] bg-white p-7 shadow-sm"><div><p className="text-sm font-semibold uppercase tracking-[0.18em] text-[#6b8983]">SusSTEM media</p><h1 className="mt-2 text-3xl font-semibold">Admin sign in</h1><p className="mt-2 text-sm text-[#607975]">Sign in to manage hero, gallery, and newsletter media.</p></div><label className="block text-sm font-semibold">Email<input type="email" required value={adminEmail} onChange={(event) => setAdminEmail(event.target.value)} className="mt-2 w-full rounded-xl border border-[#dce8e5] px-4 py-3 font-normal" /></label><label className="block text-sm font-semibold">Password<input type="password" required value={adminPassword} onChange={(event) => setAdminPassword(event.target.value)} className="mt-2 w-full rounded-xl border border-[#dce8e5] px-4 py-3 font-normal" /></label>{authError ? <p className="text-sm text-red-700">{authError}</p> : null}<button type="submit" className="w-full rounded-xl bg-[#20593a] px-4 py-3 text-base font-semibold text-white">Sign in</button></form></main>;
+  if (isAdmin === false) return <main className="flex min-h-screen items-center justify-center bg-[#f4f8f7] px-5 text-[#072d2d]"><div className="w-full max-w-md space-y-4 rounded-3xl border border-[#dce8e5] bg-white p-7 text-center shadow-sm"><h1 className="text-2xl font-semibold">No media access</h1><p className="text-sm text-[#607975]">{signedInEmail} is signed in but isn't a SusSTEM admin. Ask an admin to add this account.</p><button type="button" onClick={() => void supabase?.auth.signOut()} className="w-full rounded-xl bg-[#20593a] px-4 py-3 text-base font-semibold text-white">Sign out</button></div></main>;
 
   return (
     <div className="min-h-screen bg-[#f4f8f7] text-[#072d2d] font-sans antialiased">
@@ -289,9 +319,9 @@ export function MediaAdminPage({ onNavigate }: MediaAdminPageProps) {
           <div className="flex items-center gap-3">
             <span className="hidden text-sm font-medium text-[#607975] md:block">{signedInEmail}</span>
             <button type="button" onClick={() => void supabase?.auth.signOut()} className="rounded-xl p-2.5 text-[#35514e] hover:bg-red-50 hover:text-red-700 transition-all" title="Sign out"><LogOut className="h-4.5 w-4.5" /></button>
-            <button type="button" onClick={save} disabled={savingLoader} className="inline-flex items-center gap-2 rounded-xl bg-[#20593a] px-5 py-2.5 text-sm font-bold text-white shadow-md hover:bg-[#072d2d] active:scale-95 disabled:opacity-50 transition-all">
+            <button type="button" onClick={save} disabled={savingLoader || !dirtyIds.size} className="inline-flex items-center gap-2 rounded-xl bg-[#20593a] px-5 py-2.5 text-sm font-bold text-white shadow-md hover:bg-[#072d2d] active:scale-95 disabled:opacity-50 transition-all">
               <Save className="h-4 w-4" /> 
-              {savingLoader ? "Processing..." : saved ? "Changes Saved ✓" : "Save Changes"}
+              {savingLoader ? "Saving..." : saved ? "Saved ✓" : dirtyIds.size ? `Save ${dirtyIds.size} change${dirtyIds.size === 1 ? "" : "s"}` : "Saved"}
             </button>
           </div>
         </div>
@@ -321,13 +351,14 @@ export function MediaAdminPage({ onNavigate }: MediaAdminPageProps) {
               <div className="mb-5 flex items-start justify-between gap-4">
                 <div>
                   <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#6b8983]">{getPlacementLabel(activePlacement)} context</p>
-                  <h2 className="mt-1 text-xl font-bold">Add New / Replace Media File</h2>
-                  <p className="mt-1 text-sm text-[#607975]">Upload beautiful new media to the library, or select any image/video below and click "Replace selected media" to replace it.</p>
+                  <h2 className="mt-1 text-xl font-bold">Upload to {getPlacementLabel(activePlacement)}</h2>
+                  <p className="mt-1 text-sm text-[#607975]">New files go live right away in this location. To swap a file, select it in the library below and use Replace.</p>
                 </div>
                 <ImagePlus className="h-6 w-6 text-[#7da79e]" />
               </div>
-              <UnifiedUploadDropzone onAssetsReady={addAssets} onReplaceFileReady={replaceSelected} />
-              {uploadError ? <p className="mt-4 rounded-xl bg-[#fff1f0] px-4 py-3 text-sm font-semibold text-[#b42318]">{uploadError}</p> : null}
+              <UnifiedUploadDropzone onUpload={uploadOne} onReplace={selected ? replaceSelected : undefined} describeError={describeUploadError} disabled={!isSupabaseConfigured || isAdmin !== true} />
+              {uploadError ? <p role="alert" className="mt-4 rounded-xl bg-[#fff1f0] px-4 py-3 text-sm font-semibold text-[#b42318]">{uploadError}</p> : null}
+              {loadError ? <p role="alert" className="mt-4 rounded-xl bg-[#fff1f0] px-4 py-3 text-sm font-semibold text-[#b42318]">{loadError} <button type="button" onClick={loadMedia} className="underline">Retry</button></p> : null}
             </div>
 
             {/* Library list */}
@@ -347,22 +378,22 @@ export function MediaAdminPage({ onNavigate }: MediaAdminPageProps) {
                     return (
                       <div key={asset.id} onClick={() => setSelectedId(asset.id)} className={`group relative cursor-pointer overflow-hidden rounded-2xl border-2 transition-all ${isItemActive ? "border-[#20593a] ring-4 ring-[#b9d5ca] shadow-md scale-[1.01]" : "border-transparent hover:border-[#7da79e]"} ${activePlacement === "hero" ? "aspect-[16/10]" : "aspect-[4/5]"} bg-[#eaf3f1]`}>
                         {asset.mediaType === "video" ? (
-                          <video src={asset.url} muted className="h-full w-full object-cover pointer-events-none" />
+                          <video src={asset.url} muted playsInline preload="metadata" className="h-full w-full object-cover pointer-events-none" />
                         ) : (
-                          <img src={asset.url} alt={asset.altText} className="h-full w-full object-cover pointer-events-none" />
+                          <img src={asset.url} alt={asset.altText} loading="lazy" decoding="async" className="h-full w-full object-cover pointer-events-none" />
                         )}
 
                         {/* Top controls overlay on hover */}
-                        <div className="absolute top-2 inset-x-2 flex items-center justify-between opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-all duration-200 z-10">
+                        <div className="absolute top-2 inset-x-2 flex items-center justify-between opacity-100 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 focus-within:opacity-100 transition-all duration-200 z-10">
                           <div className="flex gap-1.5">
-                            <button type="button" title="Move Left/Up" disabled={index === 0} onClick={(e) => { e.stopPropagation(); moveAsset("up", asset.id); }} className="p-1.5 bg-white/95 hover:bg-white text-[#20593a] rounded-lg shadow-sm hover:scale-105 active:scale-95 disabled:opacity-30"><ArrowUp className="h-3.5 w-3.5" /></button>
-                            <button type="button" title="Move Right/Down" disabled={index === placementAssets.length - 1} onClick={(e) => { e.stopPropagation(); moveAsset("down", asset.id); }} className="p-1.5 bg-white/95 hover:bg-white text-[#20593a] rounded-lg shadow-sm hover:scale-105 active:scale-95 disabled:opacity-30"><ArrowDown className="h-3.5 w-3.5" /></button>
+                            <button type="button" title="Move Left/Up" disabled={index === 0} onClick={(e) => { e.stopPropagation(); moveAsset("up", asset.id); }} className="p-2 sm:p-1.5 bg-white/95 hover:bg-white text-[#20593a] rounded-lg shadow-sm hover:scale-105 active:scale-95 disabled:opacity-30"><ArrowUp className="h-3.5 w-3.5" /></button>
+                            <button type="button" title="Move Right/Down" disabled={index === placementAssets.length - 1} onClick={(e) => { e.stopPropagation(); moveAsset("down", asset.id); }} className="p-2 sm:p-1.5 bg-white/95 hover:bg-white text-[#20593a] rounded-lg shadow-sm hover:scale-105 active:scale-95 disabled:opacity-30"><ArrowDown className="h-3.5 w-3.5" /></button>
                           </div>
                           <div className="flex gap-1.5">
-                            <button type="button" title={asset.isPublished ?? true ? "Mark Unpublished" : "Mark Published"} onClick={(e) => { e.stopPropagation(); togglePublishItem(asset.id); }} className={`p-1.5 ${asset.isPublished ?? true ? 'bg-[#20593a] text-white' : 'bg-red-500 text-white'} rounded-lg shadow-sm hover:scale-105`}>
+                            <button type="button" title={asset.isPublished ?? true ? "Mark Unpublished" : "Mark Published"} onClick={(e) => { e.stopPropagation(); togglePublishItem(asset.id); }} className={`p-2 sm:p-1.5 ${asset.isPublished ?? true ? 'bg-[#20593a] text-white' : 'bg-red-500 text-white'} rounded-lg shadow-sm hover:scale-105`}>
                               {asset.isPublished ?? true ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
                             </button>
-                            <button type="button" title="Permanently Delete" onClick={(e) => { e.stopPropagation(); removeSelected(asset.id); }} className="p-1.5 bg-red-600 text-white hover:bg-red-700 rounded-lg shadow-sm hover:scale-105 active:scale-95"><Trash2 className="h-3.5 w-3.5" /></button>
+                            <button type="button" title="Permanently Delete" onClick={(e) => { e.stopPropagation(); removeSelected(asset.id); }} className="p-2 sm:p-1.5 bg-red-600 text-white hover:bg-red-700 rounded-lg shadow-sm hover:scale-105 active:scale-95"><Trash2 className="h-3.5 w-3.5" /></button>
                           </div>
                         </div>
 

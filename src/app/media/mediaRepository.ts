@@ -97,33 +97,49 @@ export async function saveMediaAsset(asset: MediaAsset): Promise<MediaAsset> {
   return mediaRowToAsset(data as MediaRow);
 }
 
+/** True when the signed-in user is listed in admin_users (uses the existing public.is_admin() function). */
+export async function checkIsAdmin(): Promise<boolean> {
+  if (!supabase) return false;
+  const { data, error } = await supabase.rpc("is_admin");
+  if (error) throw error;
+  return data === true;
+}
+
 export async function uploadMediaFile(file: File, draft: MediaAsset, existingId?: string): Promise<MediaAsset> {
   if (!supabase) throw new Error("Supabase is not configured");
-  
+
   const mediaFolder = draft.mediaType === "video" ? "videos" : "images";
   const placementFolder = draft.placement === "hero" || draft.placement === "both" ? draft.placement : "gallery";
-  
-  // Reuse the existing storage path if available to preserve the public URL
-  const path = draft.storagePath || `${mediaFolder}/${placementFolder}/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, "-")}`;
-  
-  // Use upsert: true so that if we are reusing the path, it overwrites the existing file
+
+  // Always write to a fresh path. Overwriting the old path keeps serving the old file from the CDN cache,
+  // and a unique path lets browsers cache each file for a long time.
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "-").slice(-80);
+  const path = `${mediaFolder}/${placementFolder}/${crypto.randomUUID()}-${safeName}`;
+
   const { error: uploadError } = await supabase.storage
     .from("media")
-    .upload(path, file, { contentType: file.type || undefined, upsert: true });
-    
+    .upload(path, file, { contentType: file.type || undefined, upsert: false, cacheControl: "31536000" });
+
   if (uploadError) throw uploadError;
-  
+
   const { data } = supabase.storage.from("media").getPublicUrl(path);
-  
-  const savedAsset = await saveMediaAsset({
-    ...draft,
-    id: existingId ?? crypto.randomUUID(),
-    url: data.publicUrl,
-    storageBucket: "media",
-    storagePath: path,
-  });
-  
-  // If we had a previous storage path and it was different from the new path, clean it up
+
+  let savedAsset: MediaAsset;
+  try {
+    savedAsset = await saveMediaAsset({
+      ...draft,
+      id: existingId ?? crypto.randomUUID(),
+      url: data.publicUrl,
+      storageBucket: "media",
+      storagePath: path,
+    });
+  } catch (saveError) {
+    // Don't leave an orphaned file in the bucket if the database row couldn't be written.
+    await supabase.storage.from("media").remove([path]).catch(() => undefined);
+    throw saveError;
+  }
+
+  // Replacing an existing item: remove the old file now that the row points at the new one.
   if (existingId && draft.storagePath && draft.storageBucket && draft.storagePath !== path) {
     try {
       await supabase.storage.from(draft.storageBucket).remove([draft.storagePath]);
