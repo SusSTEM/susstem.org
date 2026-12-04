@@ -33,7 +33,7 @@ export function AboutUs() {
               </div>
 
               {/* Heading */}
-              <h1
+              <h2
                 className="text-[#000000] mb-4"
                 style={{
                   fontFamily: "Poppins, sans-serif",
@@ -43,7 +43,7 @@ export function AboutUs() {
                 }}
               >
                 Our Mission
-              </h1>
+              </h2>
 
               {/* Body Text as Heading */}
               <h3
@@ -92,7 +92,7 @@ export function AboutUs() {
               </div>
 
               {/* Heading */}
-              <h1
+              <h2
                 className="text-[#000000] mb-4"
                 style={{
                   fontFamily: "Poppins, sans-serif",
@@ -102,7 +102,7 @@ export function AboutUs() {
                 }}
               >
                 Our Vision
-              </h1>
+              </h2>
 
               {/* Body Text as Heading */}
               <h3
