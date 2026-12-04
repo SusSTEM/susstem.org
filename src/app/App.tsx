@@ -26,6 +26,7 @@ import { NewsletterPage } from "./pages/NewsletterPage";
 import { FAQPage } from "./pages/FAQPage";
 import { MediaAdminPage } from "./pages/MediaAdminPage";
 import { supabase } from "../lib/supabase";
+import { applyPageMeta } from "./seo";
 
 type PageKey =
   | "home"
@@ -122,6 +123,10 @@ export default function App() {
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
   }, []);
+
+  useEffect(() => {
+    applyPageMeta(currentPage);
+  }, [currentPage]);
 
   useEffect(() => {
     if (window.location.pathname.replace(/\/$/, "") === "/innovator") {

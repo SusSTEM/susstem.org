@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /media-admin
+
+Sitemap: https://susstem.org/sitemap.xml

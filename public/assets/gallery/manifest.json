@@ -110,20 +110,20 @@
   {
     "id": "local-img-13",
     "type": "image",
-    "url": "/assets/gallery/online%20class.jpg",
-    "title": "Online Class",
+    "url": "/assets/gallery/SusSTEM%20Cohort%201.jpeg",
+    "title": "SusSTEM Cohort 1",
     "aspect": "portrait",
-    "nativeWidth": 2578,
-    "nativeHeight": 1664
+    "nativeWidth": 1040,
+    "nativeHeight": 585
   },
   {
     "id": "local-img-14",
     "type": "image",
-    "url": "/assets/gallery/SusSTEM%20Cohort%201.jpeg",
-    "title": "SusSTEM Cohort 1",
+    "url": "/assets/gallery/SusSTEM%20Online.jpeg",
+    "title": "SusSTEM Online",
     "aspect": "square",
-    "nativeWidth": 1040,
-    "nativeHeight": 585
+    "nativeWidth": 567,
+    "nativeHeight": 836
   },
   {
     "id": "local-img-15",
@@ -137,44 +137,44 @@
   {
     "id": "local-img-16",
     "type": "image",
-    "url": "/assets/gallery/SusSTEM%20Online.jpeg",
-    "title": "SusSTEM Online",
-    "aspect": "portrait",
-    "nativeWidth": 567,
-    "nativeHeight": 836
-  },
-  {
-    "id": "local-img-17",
-    "type": "image",
     "url": "/assets/gallery/SusSTEM_Banner_Selfie.jpg",
     "title": "SusSTEM Banner Selfie",
-    "aspect": "landscape",
+    "aspect": "portrait",
     "nativeWidth": 4000,
     "nativeHeight": 3000
   },
   {
-    "id": "local-img-18",
+    "id": "local-img-17",
     "type": "image",
     "url": "/assets/gallery/TN1%20(1).JPG",
     "title": "TN1 (1)",
-    "aspect": "square",
+    "aspect": "landscape",
     "nativeWidth": 3692,
     "nativeHeight": 2160
   },
   {
-    "id": "local-img-19",
+    "id": "local-img-18",
     "type": "image",
     "url": "/assets/gallery/WhatsApp%20Image%202026-02-23%20at%2013.34.38.jpeg",
     "title": "WhatsApp Image 2026 02 23 At 13.34.38",
-    "aspect": "portrait",
+    "aspect": "square",
     "nativeWidth": 976,
     "nativeHeight": 545
   },
   {
-    "id": "local-img-20",
+    "id": "local-img-19",
     "type": "image",
     "url": "/assets/gallery/WhatsApp%20Image%202026-06-13%20at%201.01.27%20PM%20(1).jpeg",
     "title": "WhatsApp Image 2026 06 13 At 1.01.27 PM (1)",
+    "aspect": "portrait",
+    "nativeWidth": 1280,
+    "nativeHeight": 960
+  },
+  {
+    "id": "local-img-20",
+    "type": "image",
+    "url": "/assets/gallery/WhatsApp%20Image%202026-06-13%20at%201.01.27%20PM.jpeg",
+    "title": "WhatsApp Image 2026 06 13 At 1.01.27 PM",
     "aspect": "square",
     "nativeWidth": 1280,
     "nativeHeight": 960
@@ -182,19 +182,19 @@
   {
     "id": "local-img-21",
     "type": "image",
-    "url": "/assets/gallery/WhatsApp%20Image%202026-06-13%20at%201.01.27%20PM.jpeg",
-    "title": "WhatsApp Image 2026 06 13 At 1.01.27 PM",
+    "url": "/assets/gallery/WhatsApp%20Image%202026-07-17%20at%2016.49.07.jpeg",
+    "title": "WhatsApp Image 2026 07 17 At 16.49.07",
     "aspect": "landscape",
-    "nativeWidth": 1280,
-    "nativeHeight": 960
+    "nativeWidth": 1209,
+    "nativeHeight": 900
   },
   {
     "id": "local-img-22",
     "type": "image",
-    "url": "/assets/gallery/WhatsApp%20Image%202026-07-17%20at%2016.49.07.jpeg",
-    "title": "WhatsApp Image 2026 07 17 At 16.49.07",
+    "url": "/assets/gallery/online%20class.jpg",
+    "title": "Online Class",
     "aspect": "portrait",
-    "nativeWidth": 1209,
-    "nativeHeight": 900
+    "nativeWidth": 2578,
+    "nativeHeight": 1664
   }
 ]
