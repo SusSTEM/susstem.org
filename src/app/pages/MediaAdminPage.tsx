@@ -5,6 +5,7 @@ import { UnifiedUploadDropzone } from "../components/media/UnifiedUploadDropzone
 import { type MediaAsset, type MediaPlacement } from "../media/mediaTypes";
 import { checkIsAdmin, deleteMediaAsset, fetchAllMedia, saveMediaAsset, uploadMediaFile } from "../media/mediaRepository";
 import { isSupabaseConfigured, supabase } from "../../lib/supabase";
+import { NewsletterAdmin } from "../newsletters/NewsletterAdmin";
 
 interface MediaAdminPageProps { onNavigate?: (page: string) => void; }
 
@@ -57,6 +58,7 @@ export function MediaAdminPage({ onNavigate }: MediaAdminPageProps) {
   const [savingLoader, setSavingLoader] = useState(false);
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
   const [loadError, setLoadError] = useState("");
+  const [workspace, setWorkspace] = useState<"media" | "newsletters">("media");
   // Items edited since the last save, so Save only writes what changed.
   const [dirtyIds, setDirtyIds] = useState<Set<string>>(new Set());
   const nextSortOrder = useRef(0);
@@ -313,20 +315,32 @@ export function MediaAdminPage({ onNavigate }: MediaAdminPageProps) {
             <button type="button" onClick={() => onNavigate?.("home")} className="rounded-xl p-2.5 text-[#35514e] hover:bg-[#eaf3f1] transition-all" aria-label="Back to website"><ArrowLeft className="h-5 w-5" /></button>
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#6b8983]">SusSTEM Portal</p>
-              <h1 className="text-xl font-bold tracking-tight sm:text-2xl">Media Workspace</h1>
+              <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{workspace === "media" ? "Media Workspace" : "Newsletters"}</h1>
+            </div>
+            <div className="ml-2 hidden rounded-xl border border-[#dce8e5] bg-[#f4f8f7] p-1 text-sm font-semibold sm:flex" role="tablist" aria-label="Workspace">
+              <button type="button" role="tab" aria-selected={workspace === "media"} onClick={() => setWorkspace("media")} className={`rounded-lg px-4 py-2 ${workspace === "media" ? "bg-white shadow-sm" : "text-[#607975]"}`}>Media</button>
+              <button type="button" role="tab" aria-selected={workspace === "newsletters"} onClick={() => setWorkspace("newsletters")} className={`rounded-lg px-4 py-2 ${workspace === "newsletters" ? "bg-white shadow-sm" : "text-[#607975]"}`}>Newsletters</button>
             </div>
           </div>
           <div className="flex items-center gap-3">
             <span className="hidden text-sm font-medium text-[#607975] md:block">{signedInEmail}</span>
             <button type="button" onClick={() => void supabase?.auth.signOut()} className="rounded-xl p-2.5 text-[#35514e] hover:bg-red-50 hover:text-red-700 transition-all" title="Sign out"><LogOut className="h-4.5 w-4.5" /></button>
-            <button type="button" onClick={save} disabled={savingLoader || !dirtyIds.size} className="inline-flex items-center gap-2 rounded-xl bg-[#20593a] px-5 py-2.5 text-sm font-bold text-white shadow-md hover:bg-[#072d2d] active:scale-95 disabled:opacity-50 transition-all">
+            {workspace === "media" ? <button type="button" onClick={save} disabled={savingLoader || !dirtyIds.size} className="inline-flex items-center gap-2 rounded-xl bg-[#20593a] px-5 py-2.5 text-sm font-bold text-white shadow-md hover:bg-[#072d2d] active:scale-95 disabled:opacity-50 transition-all">
               <Save className="h-4 w-4" /> 
               {savingLoader ? "Saving..." : saved ? "Saved ✓" : dirtyIds.size ? `Save ${dirtyIds.size} change${dirtyIds.size === 1 ? "" : "s"}` : "Saved"}
-            </button>
+            </button> : null}
           </div>
         </div>
       </header>
 
+      <div className="flex gap-2 border-b border-[#dce8e5] bg-white px-5 py-2 text-sm font-semibold sm:hidden" role="tablist" aria-label="Workspace">
+        <button type="button" role="tab" aria-selected={workspace === "media"} onClick={() => setWorkspace("media")} className={`flex-1 rounded-lg px-4 py-2 ${workspace === "media" ? "bg-[#edf5f2] text-[#20593a]" : "text-[#607975]"}`}>Media</button>
+        <button type="button" role="tab" aria-selected={workspace === "newsletters"} onClick={() => setWorkspace("newsletters")} className={`flex-1 rounded-lg px-4 py-2 ${workspace === "newsletters" ? "bg-[#edf5f2] text-[#20593a]" : "text-[#607975]"}`}>Newsletters</button>
+      </div>
+
+      {workspace === "newsletters" ? (
+        <NewsletterAdmin canEdit={isAdmin === true} onViewOnSite={(slug) => onNavigate?.(`newsletter/${slug}`)} />
+      ) : (
       <main className="mx-auto max-w-[1440px] px-5 py-8 sm:px-8">
         <section className="mb-8">
           <p className="mb-3 text-xs font-bold uppercase tracking-[0.16em] text-[#6b8983]">Quick navigation / choose location</p>
@@ -480,6 +494,7 @@ export function MediaAdminPage({ onNavigate }: MediaAdminPageProps) {
           </aside>
         </div>
       </main>
+      )}
     </div>
   );
 }

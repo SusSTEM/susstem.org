@@ -90,8 +90,8 @@ function setMeta(attr: "name" | "property", key: string, content: string) {
   el.setAttribute("content", content);
 }
 
-export function applyPageMeta(page: string) {
-  const meta = pageMeta[page] ?? pageMeta.home;
+export function applyPageMeta(page: string, override?: Partial<PageMeta>) {
+  const meta = { ...(pageMeta[page] ?? pageMeta.home), ...override };
   const url = `${SITE_URL}${meta.path === "/" ? "/" : meta.path}`;
 
   document.title = meta.title;

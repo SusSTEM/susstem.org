@@ -1,6 +1,6 @@
 export type MediaType = "image" | "video";
 export type MediaObjectFit = "auto" | "cover" | "contain" | "original";
-export type MediaPlacement = "gallery" | "hero" | "both";
+export type MediaPlacement = "gallery" | "hero" | "both" | "library";
 
 export interface MediaAsset {
   id: string;

@@ -23,6 +23,7 @@ import { CircularGalleryPage } from "./pages/CircularGalleryPage";
 import { ChangemakerPage } from "./pages/ChangemakerPage";
 import { ContactPage } from "./pages/ContactPage";
 import { NewsletterPage } from "./pages/NewsletterPage";
+import { NewsletterIssuePage } from "./pages/NewsletterIssuePage";
 import { FAQPage } from "./pages/FAQPage";
 import { MediaAdminPage } from "./pages/MediaAdminPage";
 import { applyPageMeta } from "./seo";
@@ -38,6 +39,7 @@ type PageKey =
   | "contact"
   | "changemaker"
   | "newsletter"
+  | "newsletter-issue"
   | "faq"
   | "media-admin";
 
@@ -54,12 +56,24 @@ const pagePaths: Record<PageKey, string> = {
   contact: "/contact",
   changemaker: "/changemaker",
   newsletter: "/newsletter",
+  "newsletter-issue": "/newsletter",
   faq: "/faq",
   "media-admin": "/media-admin",
 };
 
+const issuePathPattern = /^\/newsletter\/([a-z0-9][a-z0-9-]{0,99})$/;
+
+function getIssueSlugFromPath(pathname: string): string | null {
+  const match = issuePathPattern.exec(pathname.replace(/\/$/, ""));
+  return match ? match[1] : null;
+}
+
 function getPageFromPath(pathname: string): PageKey {
   const normalizedPath = pathname.replace(/\/$/, "") || "/";
+
+  if (getIssueSlugFromPath(normalizedPath)) {
+    return "newsletter-issue";
+  }
 
   switch (normalizedPath) {
     case "/volunteer":
@@ -102,6 +116,7 @@ export default function App() {
   const [currentPage, setCurrentPage] = useState<PageKey>(() =>
     getPageFromPath(window.location.pathname)
   );
+  const [issueSlug, setIssueSlug] = useState<string | null>(() => getIssueSlugFromPath(window.location.pathname));
   const [isNewsletterSubscribed, setIsNewsletterSubscribed] = useState(() =>
     window.localStorage.getItem(newsletterStorageKey) === "true"
   );
@@ -115,6 +130,7 @@ export default function App() {
   useEffect(() => {
     const handlePopState = () => {
       const nextPage = getPageFromPath(window.location.pathname);
+      setIssueSlug(getIssueSlugFromPath(window.location.pathname));
       setCurrentPage(nextPage);
       setPendingSection(nextPage === "home" ? getSectionFromHash(window.location.hash) : null);
     };
@@ -124,7 +140,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    applyPageMeta(currentPage);
+    applyPageMeta(currentPage === "newsletter-issue" ? "newsletter" : currentPage);
   }, [currentPage]);
 
   useEffect(() => {
@@ -178,6 +194,17 @@ export default function App() {
   }, [currentPage, pendingSection]);
 
   const handleNavigate = (page: string) => {
+    if (page.startsWith("newsletter/")) {
+      const slug = page.slice("newsletter/".length);
+      if (issuePathPattern.test(`/newsletter/${slug}`)) {
+        setIssueSlug(slug);
+        setCurrentPage("newsletter-issue");
+        setPendingSection(null);
+        window.history.pushState({}, "", `/newsletter/${slug}`);
+        return;
+      }
+    }
+
     const [pageName, section] = page.split("#");
     const nextPage = (pageName || "home") as PageKey;
     const nextPath = pagePaths[nextPage] ?? "/";
@@ -268,6 +295,16 @@ export default function App() {
           isSubscribed={isNewsletterSubscribed}
           onSubscribe={handleNewsletterSubscribe}
         />
+        <Footer onNavigate={handleNavigate} isNewsletterSubscribed={isNewsletterSubscribed} />
+      </div>
+    );
+  }
+
+  if (currentPage === "newsletter-issue" && issueSlug) {
+    return (
+      <div className="min-h-screen bg-[#eff2e7]">
+        <Navbar onNavigate={handleNavigate} />
+        <NewsletterIssuePage slug={issueSlug} onNavigate={handleNavigate} />
         <Footer onNavigate={handleNavigate} isNewsletterSubscribed={isNewsletterSubscribed} />
       </div>
     );
