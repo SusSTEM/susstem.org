@@ -3,6 +3,8 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
 import { Label } from "../components/ui/label";
+import { submitSignup } from "../../lib/signups";
+import { TurnstileWidget } from "../../lib/turnstile";
 
 export function VolunteerPage() {
   const [formData, setFormData] = useState({
@@ -14,6 +16,10 @@ export function VolunteerPage() {
     interests: [] as string[],
     message: "",
   });
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
+  const [status, setStatus] = useState<"idle" | "submitting" | "sent">("idle");
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
@@ -42,7 +48,7 @@ export function VolunteerPage() {
     setFormData((prev) => ({ ...prev, applicantType: type }));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (formData.interests.length === 0) {
       alert("Please select at least one volunteering interest");
@@ -56,7 +62,16 @@ export function VolunteerPage() {
       alert("Please specify your country");
       return;
     }
-    console.log("Volunteer form submitted:", formData);
+    setSubmitError(null);
+    setStatus("submitting");
+    const result = await submitSignup("volunteer", formData, captchaToken);
+    setCaptchaResetKey((key) => key + 1);
+    if (!result.ok) {
+      setStatus("idle");
+      setSubmitError(result.message);
+      return;
+    }
+    setStatus("sent");
   };
 
   const countryOptions = ["UAE", "India", "Other"];
@@ -116,6 +131,16 @@ export function VolunteerPage() {
             Fill in the form below and our team will be in touch.
           </p>
 
+          {status === "sent" ? (
+            <div role="status" className="rounded-2xl bg-[#eff2e7] px-6 py-8 text-center text-[#072d2d]">
+              <p className="text-xl font-bold" style={{ fontFamily: "Poppins, sans-serif" }}>
+                Thank you, we&apos;ve got it.
+              </p>
+              <p className="mt-2 text-base">
+                Our team will be in touch at {formData.email.trim()}.
+              </p>
+            </div>
+          ) : (
           <form onSubmit={handleSubmit} className="space-y-5">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
@@ -271,14 +296,24 @@ export function VolunteerPage() {
               />
             </div>
 
+            <TurnstileWidget onToken={setCaptchaToken} resetKey={captchaResetKey} action="volunteer" />
+
+            {submitError ? (
+              <p role="alert" className="rounded-xl bg-[#fff1ea] px-4 py-3 text-sm leading-6 text-[#8a3b12]">
+                {submitError}
+              </p>
+            ) : null}
+
             <Button
               type="submit"
               className="w-full bg-[#20593A] hover:bg-[#072d2d] text-white text-lg font-bold py-4 rounded-2xl shadow-md hover:shadow-xl transition-all duration-300 transform hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] cursor-pointer"
               style={{ fontFamily: "Poppins, sans-serif" }}
+              disabled={status === "submitting"}
             >
-              Submit Application
+              {status === "submitting" ? "Sending..." : "Submit Application"}
             </Button>
           </form>
+          )}
         </div>
       </div>
     </div>

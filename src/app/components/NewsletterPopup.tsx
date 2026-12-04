@@ -1,10 +1,11 @@
 import { X } from "lucide-react";
 import { NewsletterSignupForm } from "./NewsletterSignupForm";
+import type { SignupResult } from "../../lib/signups";
 
 interface NewsletterPopupProps {
   open: boolean;
   onClose: () => void;
-  onSubscribe: (fullName: string, email: string) => void;
+  onSubscribe: (fullName: string, email: string, captchaToken: string | null) => Promise<SignupResult>;
 }
 
 export function NewsletterPopup({ open, onClose, onSubscribe }: NewsletterPopupProps) {

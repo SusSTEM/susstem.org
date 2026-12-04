@@ -25,8 +25,8 @@ import { ContactPage } from "./pages/ContactPage";
 import { NewsletterPage } from "./pages/NewsletterPage";
 import { FAQPage } from "./pages/FAQPage";
 import { MediaAdminPage } from "./pages/MediaAdminPage";
-import { supabase } from "../lib/supabase";
 import { applyPageMeta } from "./seo";
+import { submitSignup } from "../lib/signups";
 
 type PageKey =
   | "home"
@@ -42,7 +42,6 @@ type PageKey =
   | "media-admin";
 
 const newsletterStorageKey = "susstem-newsletter-subscribed";
-const newsletterEmailKey = "susstem-newsletter-email";
 const newsletterDismissedKey = "susstem-newsletter-dismissed";
 
 const pagePaths: Record<PageKey, string> = {
@@ -195,17 +194,16 @@ export default function App() {
     window.history.pushState({}, "", nextPath);
   };
 
-  const handleNewsletterSubscribe = (fullName: string, email: string) => {
-    if (supabase) {
-      void supabase.from("newsletter_subscribers").upsert({ full_name: fullName, email, status: "subscribed" }, { onConflict: "email" }).then(({ error }) => {
-        if (error) console.error("Unable to save newsletter subscription:", error);
-      });
+  const handleNewsletterSubscribe = async (fullName: string, email: string, captchaToken: string | null) => {
+    const result = await submitSignup("newsletter", { fullName, email }, captchaToken);
+    if (!result.ok) {
+      return result;
     }
     window.localStorage.setItem(newsletterStorageKey, "true");
-    window.localStorage.setItem(newsletterEmailKey, email);
     window.sessionStorage.setItem(newsletterDismissedKey, "true");
     setIsNewsletterSubscribed(true);
     setNewsletterModalOpen(false);
+    return result;
   };
 
   const handleNewsletterDismiss = () => {
@@ -263,7 +261,7 @@ export default function App() {
 
   if (currentPage === "newsletter") {
     return (
-      <div className="min-h-screen bg-white">
+      <div className="min-h-screen bg-[#eff2e7]">
         <Navbar onNavigate={handleNavigate} />
         <NewsletterPage
           onNavigate={handleNavigate}

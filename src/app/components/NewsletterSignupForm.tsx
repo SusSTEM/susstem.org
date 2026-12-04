@@ -3,10 +3,11 @@ import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
-import { ShieldCheck } from "lucide-react";
+import { TurnstileWidget } from "../../lib/turnstile";
+import type { SignupResult } from "../../lib/signups";
 
 interface NewsletterSignupFormProps {
-  onSubscribe: (fullName: string, email: string) => void;
+  onSubscribe: (fullName: string, email: string, captchaToken: string | null) => Promise<SignupResult>;
   submitLabel?: string;
   compact?: boolean;
 }
@@ -15,30 +16,49 @@ export function NewsletterSignupForm({ onSubscribe, submitLabel = "Sign up", com
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [receiveUpdates, setReceiveUpdates] = useState(true);
-  const [isPartner, setIsPartner] = useState(false);
+  const [honeypot, setHoneypot] = useState("");
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    setError(null);
 
     if (!fullName.trim()) {
-      alert("Please enter your full name.");
+      setError("Please enter your full name.");
       return;
     }
 
     if (!email.trim()) {
-      alert("Please enter your email address.");
+      setError("Please enter your email address.");
       return;
     }
 
     if (!receiveUpdates) {
-      alert("Please confirm that you want to receive updates.");
+      setError("Please tick the box to confirm you want updates from SusSTEM.");
       return;
     }
 
-    onSubscribe(fullName.trim(), email.trim());
+    // Bots fill hidden fields; quietly drop the submission.
+    if (honeypot) {
+      return;
+    }
+
+    setIsSubmitting(true);
+    const result = await onSubscribe(fullName.trim(), email.trim(), captchaToken);
+    setIsSubmitting(false);
+    // Captcha tokens are single-use, so always get a fresh one.
+    setCaptchaResetKey((key) => key + 1);
+
+    if (!result.ok) {
+      setError(result.message);
+      return;
+    }
+
     setFullName("");
     setEmail("");
-    setIsPartner(false);
   };
 
   return (
@@ -65,7 +85,9 @@ export function NewsletterSignupForm({ onSubscribe, submitLabel = "Sign up", com
         </Label>
         <Input
           id="newsletter-email"
+          name="email"
           type="email"
+          autoComplete="email"
           value={email}
           onChange={(event) => setEmail(event.target.value)}
           placeholder="name@example.com"
@@ -87,41 +109,35 @@ export function NewsletterSignupForm({ onSubscribe, submitLabel = "Sign up", com
       </div>
 
 
-      <div className="rounded-2xl border border-[#d9e2d5] bg-[#f7f9f4] px-4 py-4">
-        <div className="flex items-start gap-3">
-          <ShieldCheck className="mt-0.5 h-5 w-5 text-[#20593A]" />
-          <div className="space-y-1">
-            <p className="text-sm font-semibold text-[#072d2d]">Protected by reCAPTCHA</p>
-            <p className="text-xs leading-5 text-[#62706a]">
-              Replace this note with your live Google reCAPTCHA widget and site key before launch.
-            </p>
-            <p className="text-xs leading-5 text-[#8a938c]">
-              Keep the checkbox, privacy policy, and terms text visible in the finished version.
-            </p>
-          </div>
-        </div>
-      </div>
+      <TurnstileWidget onToken={setCaptchaToken} resetKey={captchaResetKey} action="newsletter" />
 
       <input
         aria-hidden="true"
         tabIndex={-1}
         autoComplete="off"
         className="sr-only"
-        name="newsletter-honeypot"
+        name="newsletter-website"
         type="text"
-        value=""
-        readOnly
+        value={honeypot}
+        onChange={(event) => setHoneypot(event.target.value)}
       />
+
+      {error ? (
+        <p role="alert" className="rounded-xl bg-[#fff1ea] px-4 py-3 text-sm leading-6 text-[#8a3b12]">
+          {error}
+        </p>
+      ) : null}
 
       <Button
         type="submit"
+        disabled={isSubmitting}
         className={`w-full rounded-full px-8 py-6 text-lg font-semibold shadow-none transition-colors ${
           compact
             ? "bg-[#20593A] text-white hover:bg-[#072d2d]"
             : "bg-[#20593a] text-white hover:bg-[#072d2d] focus-visible:ring-2 focus-visible:ring-[#20593A] focus-visible:ring-offset-2"
         }`}
       >
-        {submitLabel}
+        {isSubmitting ? "Signing you up..." : submitLabel}
       </Button>
     </form>
   );
